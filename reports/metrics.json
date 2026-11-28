@@ -1,0 +1,58 @@
+{
+  "rows": 12000,
+  "missing_by_column": {
+    "student_id": 0,
+    "age_at_enrollment": 0,
+    "gender": 0,
+    "international": 0,
+    "first_generation": 0,
+    "scholarship": 0,
+    "program": 0,
+    "high_school_gpa": 0,
+    "admission_score": 0,
+    "attendance_pct": 0,
+    "study_hours_week": 0,
+    "part_time_job_hours": 0,
+    "lms_logins_week": 0,
+    "ai_tool_hours_week": 0,
+    "stress_index": 0,
+    "commute_km": 0,
+    "financial_aid_usd_k": 0,
+    "tuition_debt": 0,
+    "sem1_gpa": 0,
+    "sem1_credits_passed_pct": 0,
+    "sem2_gpa": 0,
+    "final_gpa": 0,
+    "dropout": 0
+  },
+  "rows_dropped": 0,
+  "train_rows": 9600,
+  "test_rows": 2400,
+  "positive_rate": 0.22,
+  "seed": 42,
+  "cv_average_precision": {
+    "prior_baseline": 0.22000000000000003,
+    "logistic_regression": 0.8354377640906392,
+    "random_forest": 0.817728840964499,
+    "hist_gradient_boosting": 0.8189898131802519
+  },
+  "selected_model": "logistic_regression",
+  "threshold": 0.5,
+  "test": {
+    "average_precision": 0.8473445233269392,
+    "roc_auc": 0.9423056688681688,
+    "accuracy": 0.8920833333333333,
+    "precision": 0.7843551797040169,
+    "recall": 0.7026515151515151,
+    "confusion_matrix": [
+      [
+        1770,
+        102
+      ],
+      [
+        157,
+        371
+      ]
+    ]
+  }
+}

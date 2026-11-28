@@ -1,0 +1,7 @@
+/.deps/
+/.venv/
+/artifacts/
+/kaggle-download.zip
+__pycache__/
+*.pyc
+.env

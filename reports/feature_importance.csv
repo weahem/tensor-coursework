@@ -1,0 +1,9 @@
+feature,pearson_with_dropout_on_train,average_precision_decrease_on_test
+sem1_gpa,-0.580457,0.363810
+attendance_pct,-0.474777,0.113283
+part_time_job_hours,0.209499,0.037948
+study_hours_week,-0.510536,0.027095
+admission_score,-0.292520,0.004364
+lms_logins_week,-0.245413,0.000653
+high_school_gpa,-0.269665,-0.000063
+sem1_credits_passed_pct,-0.452219,-0.000065
