@@ -1,5 +1,6 @@
 import csv
 import os
+import sqlite3
 import tempfile
 import unittest
 from io import BytesIO, StringIO
@@ -10,7 +11,8 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app import app
-from student_schema import RiskZone, risk_zone
+from storage import StudentStore
+from student_schema import Department, RiskZone, Student, risk_zone
 
 
 EXAMPLE = {
@@ -41,6 +43,34 @@ class APIIntegrationTest(unittest.TestCase):
         self.assertEqual(risk_zone(0.75), RiskZone.risk)
         self.assertEqual(risk_zone(0.75001), RiskZone.critical)
 
+    def test_migrate_existing_database_without_reseeding(self):
+        student = Student(**EXAMPLE, Department="Science", Semester=2)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy.sqlite3"
+            store = StudentStore(path)
+            with store.connect() as connection:
+                connection.execute("""CREATE TABLE students (
+                    student_id TEXT PRIMARY KEY NOT NULL, department TEXT NOT NULL,
+                    semester INTEGER NOT NULL, payload TEXT NOT NULL)""")
+                connection.execute("CREATE INDEX students_group ON students(department, semester)")
+                connection.execute("CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL)")
+                connection.execute("INSERT INTO settings VALUES ('seed_v3')")
+                connection.execute("INSERT INTO students VALUES (?, ?, ?, ?)",
+                                   (student.Student_ID, "Science", 2, student.model_dump_json()))
+            seed = Path(directory) / "missing.csv"
+            store.initialize(seed)
+            store.initialize(seed)
+            self.assertEqual(store.list_students(2, Department.science), [student])
+            self.assertEqual(store.list_imports(0, 100), {"total": 0, "imports": []})
+            with store.connect() as connection:
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertIsNone(connection.execute("SELECT last_import_id FROM students").fetchone()[0])
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute("UPDATE students SET department_id = -1")
+            self.assertEqual(store.delete("student_id", student.Student_ID), 1)
+            store.initialize(seed)
+            self.assertEqual(store.list_students(None, None), [])
+
     def test_prediction_filters_import_deletion_and_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "students.sqlite3"
@@ -52,6 +82,7 @@ class APIIntegrationTest(unittest.TestCase):
                 with TestClient(app) as client:
                     dashboard = self.assert_ok(client.get("/dashboard"))
                     self.assertEqual(dashboard["total_students"], remaining)
+                    self.assertEqual(self.assert_ok(client.get("/datasets/imports"))["total"], 4)
 
     def check_prediction(self, client):
         self.assertEqual(self.assert_ok(client.get("/health")), {"status": "ok"})
@@ -91,9 +122,16 @@ class APIIntegrationTest(unittest.TestCase):
         invalid = {**row, "Student_ID": "invalid", "Attendance_Rate": 500}
         self.assertEqual(upload([row, invalid]).status_code, 422)
         self.assertEqual(self.assert_ok(client.get("/dashboard"))["total_students"], 10_000)
+        self.assertEqual(self.assert_ok(client.get("/datasets/imports"))["total"], 1)
         self.assertEqual(self.assert_ok(upload([row])), {"imported": 1})
         self.assertEqual(self.assert_ok(upload([{**row, "Attendance_Rate": 80}])), {"imported": 1})
         self.assertEqual(self.assert_ok(client.get("/dashboard"))["total_students"], 10_001)
+        history = self.assert_ok(client.get("/datasets/imports", params={"limit": 2}))
+        self.assertEqual(history["total"], 3)
+        self.assertEqual(
+            [(entry["rows_inserted"], entry["rows_updated"]) for entry in history["imports"]],
+            [(0, 1), (1, 0)],
+        )
 
         workbook = Workbook()
         workbook.active.append(list(row))

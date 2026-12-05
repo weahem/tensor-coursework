@@ -114,21 +114,25 @@ def predict(student: PredictionInput, request: Request) -> Prediction:
     )
 
 
-def scored_students(request: Request, semester: str | None, department: Department | Literal["all"] | None):
-    state = request.app.state
-    students = state.students.list_students(
+def cohort_filters(semester: str | None, department: Department | Literal["all"] | None):
+    return (
         int(semester) if semester not in (None, "all") else None,
         department if isinstance(department, Department) else None,
     )
+
+
+def score_students(request: Request, students: list[Student]):
     data = pd.DataFrame([student.model_dump(mode="json") for student in students], columns=STUDENT_COLUMNS)
-    data["probability"] = state.model.predict_proba(feature_frame(data))[:, 1] if students else []
+    model = request.app.state.model
+    data["probability"] = model.predict_proba(feature_frame(data))[:, 1] if students else []
     data["risk_zone"] = data["probability"].map(risk_zone)
     return data
 
 
 @app.get("/dashboard")
 def dashboard(request: Request, semester: SemesterFilter = None, department: DepartmentFilter = None):
-    data = scored_students(request, semester, department)
+    students, indicators = request.app.state.students.dashboard_data(*cohort_filters(semester, department))
+    data = score_students(request, students)
     counts = data["risk_zone"].value_counts()
     cohorts = [
         {
@@ -138,30 +142,14 @@ def dashboard(request: Request, semester: SemesterFilter = None, department: Dep
         }
         for name, group in data.groupby("Department", sort=True)
     ]
-    averages = data[
-        ["Stress_Index", "Attendance_Rate", "Semester_GPA", "CGPA", "Assignment_Delay_Days",
-         "Study_Hours_per_Day", "Part_Time_Job"]
-    ].mean()
     return {
         "total_students": len(data),
         "normal_students": int(counts.get(RiskZone.normal, 0)),
         "risk_students": int(counts.get(RiskZone.risk, 0)),
         "critical_students": int(counts.get(RiskZone.critical, 0)),
-        "indicators": {
-            "average_stress_index": value_or_none(averages["Stress_Index"]),
-            "average_attendance_rate": value_or_none(averages["Attendance_Rate"]),
-            "average_semester_gpa": value_or_none(averages["Semester_GPA"]),
-            "average_cgpa": value_or_none(averages["CGPA"]),
-            "average_assignment_delay_days": value_or_none(averages["Assignment_Delay_Days"]),
-            "average_study_hours_per_day": value_or_none(averages["Study_Hours_per_Day"]),
-            "part_time_job_percent": value_or_none(100 * averages["Part_Time_Job"]),
-        },
+        "indicators": indicators,
         "departments": cohorts,
     }
-
-
-def value_or_none(value) -> float | None:
-    return None if pd.isna(value) else round(float(value), 3)
 
 
 def student_page(data: pd.DataFrame, offset: int, limit: int) -> StudentPage:
@@ -182,7 +170,8 @@ def students(
     zone: RiskZone | Literal["all"] = "all", offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
 ) -> StudentPage:
-    data = scored_students(request, semester, department)
+    rows = request.app.state.students.list_students(*cohort_filters(semester, department))
+    data = score_students(request, rows)
     if zone != "all":
         data = data[data["risk_zone"].eq(zone)]
     return student_page(data, offset, limit)
@@ -193,7 +182,8 @@ def risks(
     request: Request, semester: SemesterFilter = None, department: DepartmentFilter = None,
     offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000),
 ) -> StudentPage:
-    data = scored_students(request, semester, department)
+    rows = request.app.state.students.list_students(*cohort_filters(semester, department))
+    data = score_students(request, rows)
     return student_page(data[data["risk_zone"].ne(RiskZone.normal)], offset, limit)
 
 
@@ -211,9 +201,15 @@ def delete_students(selection: DeleteSelection, request: Request):
     return {"deleted": request.app.state.students.delete(column, value)}
 
 
+@app.get("/datasets/imports")
+def dataset_imports(request: Request, offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000)):
+    return request.app.state.students.list_imports(offset, limit)
+
+
 @app.post("/datasets/import")
 def import_dataset(request: Request, file: Annotated[UploadFile, File()]):
-    suffix = Path(file.filename or "").suffix.lower()
+    filename = Path((file.filename or "").replace("\\", "/")).name
+    suffix = Path(filename).suffix.lower()
     if suffix not in {".csv", ".xlsx"}:
         raise HTTPException(415, "Upload a .csv or .xlsx file.")
     contents = file.file.read(MAX_UPLOAD_BYTES + 1)
@@ -235,5 +231,5 @@ def import_dataset(request: Request, file: Annotated[UploadFile, File()]):
         raise HTTPException(422, str(exc)) from exc
     except (BadZipFile, KeyError, OSError, SyntaxError) as exc:
         raise HTTPException(422, "Could not read the spreadsheet.") from exc
-    request.app.state.students.import_students(records)
+    request.app.state.students.import_students(filename, records)
     return {"imported": len(records)}
