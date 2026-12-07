@@ -28,15 +28,15 @@
   "seed": 42,
   "cv_average_precision": {
     "prior_baseline": 0.23537499999999997,
-    "logistic_regression": 0.5876559323839646,
-    "random_forest": 0.5768969089143503,
-    "hist_gradient_boosting": 0.5607601394002956
+    "logistic_regression": 0.5880380046520407,
+    "random_forest": 0.5747019804647524,
+    "hist_gradient_boosting": 0.5621781450747851
   },
   "selected_model": "logistic_regression",
   "threshold": 0.5,
   "test": {
-    "average_precision": 0.5673256815609192,
-    "roc_auc": 0.8153727163029276,
+    "average_precision": 0.5671977580280004,
+    "roc_auc": 0.8153504989870293,
     "accuracy": 0.8075,
     "precision": 0.6503496503496503,
     "recall": 0.39490445859872614,

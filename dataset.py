@@ -1,5 +1,6 @@
 import re
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 
@@ -19,7 +20,9 @@ def feature_frame(data: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
-def student_records(frame: pd.DataFrame) -> list[Student]:
+def student_records(frame: pd.DataFrame, *, generate_ids: bool = False) -> list[Student]:
+    if generate_ids and "Student_ID" not in frame.columns:
+        frame = frame.assign(Student_ID=[str(uuid4()) for _ in range(len(frame))])
     missing = sorted(set(STUDENT_COLUMNS) - set(frame.columns))
     if missing:
         raise ValueError(f"Missing columns: {', '.join(missing)}")

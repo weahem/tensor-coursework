@@ -82,13 +82,20 @@ class APIIntegrationTest(unittest.TestCase):
                 with TestClient(app) as client:
                     dashboard = self.assert_ok(client.get("/dashboard"))
                     self.assertEqual(dashboard["total_students"], remaining)
-                    self.assertEqual(self.assert_ok(client.get("/datasets/imports"))["total"], 4)
+                    self.assertEqual(self.assert_ok(client.get("/datasets/imports"))["total"], 5)
 
     def check_prediction(self, client):
         self.assertEqual(self.assert_ok(client.get("/health")), {"status": "ok"})
         prediction = self.assert_ok(client.post("/predict", json=EXAMPLE))
-        self.assertEqual(prediction, self.assert_ok(client.get("/predict", params=EXAMPLE)))
-        self.assertEqual(client.get("/predict", params={**EXAMPLE, "Attendance_Rate": 155}).status_code, 422)
+        query = {key: value for key, value in EXAMPLE.items() if key != "Student_ID"}
+        self.assertEqual(prediction, self.assert_ok(client.get("/predict", params=query)))
+        higher_grade = self.assert_ok(client.get("/predict", params={**query, "Semester_GPA": 4}))
+        self.assertLess(higher_grade["dropout_probability"], prediction["dropout_probability"])
+        self.assertEqual(prediction, self.assert_ok(client.get("/predict", params={**query, "CGPA": 4})))
+        self.assertEqual(client.get("/predict", params=EXAMPLE).status_code, 422)
+        self.assertEqual(client.get("/predict", params={**query, "Attendance_Rate": 155}).status_code, 422)
+        self.assert_ok(client.get("/predict", params={**query, "Semester_GPA": 5, "CGPA": 5}))
+        self.assertEqual(client.get("/predict", params={**query, "CGPA": 5.01}).status_code, 422)
         self.assert_ok(client.post("/predict", json={**EXAMPLE, "Stress_Index": None}))
 
     def check_filters(self, client):
@@ -112,9 +119,9 @@ class APIIntegrationTest(unittest.TestCase):
     def check_import_and_deletion(self, client):
         row = {**EXAMPLE, "Department": "Science", "Semester": "Year 2"}
 
-        def upload(rows):
+        def upload(rows, columns=None):
             stream = StringIO()
-            writer = csv.DictWriter(stream, row.keys())
+            writer = csv.DictWriter(stream, columns or row.keys())
             writer.writeheader()
             writer.writerows(rows)
             return client.post("/datasets/import", files={"file": ("students.csv", stream.getvalue())})
@@ -141,10 +148,18 @@ class APIIntegrationTest(unittest.TestCase):
         response = client.post("/datasets/import", files={"file": ("students.xlsx", stream.getvalue())})
         self.assertEqual(self.assert_ok(response), {"imported": 1})
 
+        anonymous = {key: value for key, value in row.items() if key != "Student_ID"}
+        anonymous.update(Department="Arts", Semester=4, Semester_GPA=5, CGPA=5)
+        self.assertEqual(self.assert_ok(upload([anonymous, anonymous], list(anonymous))), {"imported": 2})
+        page = self.assert_ok(client.get("/students", params={"semester": 4, "department": "Arts", "limit": 1000}))
+        ids = {student["Student_ID"] for student in page["students"] if student["CGPA"] == 5}
+        self.assertEqual(len(ids), 2)
+
         self.assertEqual(client.post("/students/delete", json={}).status_code, 422)
         self.assertEqual(client.post("/students/delete", json={"Semester": 1, "Department": "CS"}).status_code, 422)
         self.assertEqual(self.assert_ok(client.post("/students/delete", json={"Student_ID": "0001-test"})),
                          {"deleted": 1})
+        self.assertEqual(client.post("/students/delete", json={"Student_ID": "0001-test"}).status_code, 404)
         self.assertGreater(self.assert_ok(client.post("/students/delete", json={"Department": "Science"}))["deleted"], 0)
         self.assertGreater(self.assert_ok(client.post("/students/delete", json={"Semester": 2}))["deleted"], 0)
         empty = self.assert_ok(client.get("/dashboard", params={"department": "Science"}))

@@ -41,8 +41,9 @@ def train(data_path: Path, artifact_dir: Path, report_dir: Path) -> dict:
         stratify=data[TARGET], random_state=SEED,
     )
     preprocess = ColumnTransformer([
+        # CGPA is retained for reporting but almost duplicates Semester_GPA in the training cohort.
         ("numeric", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()),
-         list(NUMERICAL_FEATURES)),
+         [column for column in NUMERICAL_FEATURES if column != "CGPA"]),
         ("categorical", OneHotEncoder(handle_unknown="ignore", sparse_output=False),
          list(CATEGORICAL_FEATURES)),
     ])
@@ -112,7 +113,7 @@ def train(data_path: Path, artifact_dir: Path, report_dir: Path) -> dict:
     reference = {
         column: X_train[column].mode().iloc[0] if column in CATEGORICAL_FEATURES
         else float(X_train[column].median())
-        for column in FEATURES
+        for column in FEATURES if column != "CGPA"
     }
     joblib.dump({"model": model, "reference": reference},
                 artifact_dir / "model_v3.joblib", compress=3)

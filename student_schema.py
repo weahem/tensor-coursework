@@ -35,8 +35,8 @@ class StudentFeatures(BaseModel):
     Part_Time_Job: bool
     Scholarship: bool
     Stress_Index: float | None = Field(default=None, ge=1, le=10)
-    Semester_GPA: float = Field(ge=0, le=4)
-    CGPA: float = Field(ge=0, le=4)
+    Semester_GPA: float = Field(ge=0, le=5)
+    CGPA: float = Field(ge=0, le=5)
 
 
 class Student(StudentFeatures):

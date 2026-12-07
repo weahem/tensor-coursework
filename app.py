@@ -85,12 +85,16 @@ def health():
 
 
 @app.get("/predict")
-def predict_query(student: Annotated[PredictionInput, Query()], request: Request) -> Prediction:
-    return predict(student, request)
+def predict_query(student: Annotated[StudentFeatures, Query()], request: Request) -> Prediction:
+    return predict_student(student, request)
 
 
 @app.post("/predict")
 def predict(student: PredictionInput, request: Request) -> Prediction:
+    return predict_student(student, request)
+
+
+def predict_student(student: StudentFeatures, request: Request) -> Prediction:
     state = request.app.state
     observed = feature_frame(pd.DataFrame([student.model_dump(mode="json")]))
     scenarios = [observed.iloc[0].to_dict()]
@@ -198,7 +202,10 @@ def delete_students(selection: DeleteSelection, request: Request):
     if len(specified) != 1:
         raise HTTPException(422, "Specify exactly one of Student_ID, Department, Semester.")
     column, value = specified[0]
-    return {"deleted": request.app.state.students.delete(column, value)}
+    deleted = request.app.state.students.delete(column, value)
+    if column == "student_id" and deleted == 0:
+        raise HTTPException(404, "Student not found.")
+    return {"deleted": deleted}
 
 
 @app.get("/datasets/imports")
@@ -226,7 +233,7 @@ def import_dataset(request: Request, file: Annotated[UploadFile, File()]):
             frame = pd.read_csv(stream, dtype={"Student_ID": str}, nrows=MAX_ROWS + 1)
         if len(frame) > MAX_ROWS:
             raise HTTPException(413, "Maximum import size is 50,000 rows.")
-        records = student_records(frame)
+        records = student_records(frame, generate_ids=True)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except (BadZipFile, KeyError, OSError, SyntaxError) as exc:
